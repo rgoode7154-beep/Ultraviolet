@@ -4,20 +4,25 @@ import { Controller, config as controllerConfig } from "@mercuryworkshop/scramje
 import { defaultConfig } from "@mercuryworkshop/scramjet";
 import EpoxyTransport from "@mercuryworkshop/epoxy-transport";
 import { BareMuxConnection } from "@mercuryworkshop/bare-mux";
+import { getYouTubeEmbedUrl, isYouTubeUrl } from "./youtube.js";
 import {
 	ArrowLeft,
 	ArrowRight,
 	Bookmark,
+	BookmarkCheck,
 	Check,
 	CircleHelp,
 	Command,
 	Compass,
+	Copy,
 	ExternalLink,
 	Globe2,
 	Code2,
+	History,
 	LoaderCircle,
 	MessageCircle,
 	Plus,
+	Pin,
 	Play,
 	RotateCw,
 	Search,
@@ -36,7 +41,7 @@ const shortcuts = [
 	{ name: "Reddit", host: "reddit.com", url: "https://www.reddit.com", icon: Globe2, tint: "orange" },
 ];
 
-const bookmarks = [
+const defaultBookmarks = [
 	{ title: "YouTube", url: "https://www.youtube.com" },
 	{ title: "Discord", url: "https://discord.com/app" },
 	{ title: "GitHub", url: "https://github.com" },
@@ -90,6 +95,70 @@ function readSetting(key, fallback) {
 	} catch {
 		return fallback;
 	}
+}
+
+function readSearchEngine() {
+	return readSetting("ionium-search", "DuckDuckGo") === "Google" ? "Google" : "DuckDuckGo";
+}
+
+function readJsonSetting(key, fallback, validate) {
+	try {
+		const value = JSON.parse(localStorage.getItem(key));
+		return validate(value) ? value : fallback;
+	} catch {
+		return fallback;
+	}
+}
+
+function saveJsonSetting(key, value) {
+	try {
+		localStorage.setItem(key, JSON.stringify(value));
+	} catch (error) {
+		console.error(`Unable to save ${key} in local storage.`, error);
+	}
+}
+
+function loadTabs() {
+	const stored = readJsonSetting("ionium-tabs", null, (value) =>
+		Array.isArray(value) &&
+		value.length > 0 &&
+		value.every((tab) =>
+			tab &&
+			typeof tab.id === "string" &&
+			Array.isArray(tab.history) &&
+			tab.history.every((url) => typeof url === "string") &&
+			Number.isInteger(tab.index) &&
+			tab.index >= -1 &&
+			tab.index < tab.history.length &&
+			(tab.pinned === undefined || typeof tab.pinned === "boolean")
+		)
+	);
+	return stored || [{ id: crypto.randomUUID(), history: [], index: -1 }];
+}
+
+function loadBookmarks() {
+	return readJsonSetting("ionium-bookmarks", defaultBookmarks, (value) =>
+		Array.isArray(value) &&
+		value.every((bookmark) =>
+			bookmark &&
+			typeof bookmark.title === "string" &&
+			typeof bookmark.url === "string" &&
+			/^https?:\/\//i.test(bookmark.url)
+		)
+	);
+}
+
+function loadHistory() {
+	return readJsonSetting("ionium-history", [], (value) =>
+		Array.isArray(value) &&
+		value.every((entry) =>
+			entry &&
+			typeof entry.title === "string" &&
+			typeof entry.url === "string" &&
+			/^https?:\/\//i.test(entry.url) &&
+			typeof entry.visitedAt === "number"
+		)
+	);
 }
 
 function normalizeAddress(input, searchEngine) {
@@ -196,16 +265,23 @@ async function getScramjetController(wispUrl) {
 
 function App() {
 	const [backend, setBackend] = useState(() => readSetting("ionium-backend", "scramjet"));
-	const [searchEngine, setSearchEngine] = useState(() => readSetting("ionium-search", "DuckDuckGo"));
+	const [searchEngine, setSearchEngine] = useState(readSearchEngine);
 	const [transport, setTransport] = useState(() => readSetting("ionium-transport", "epoxy"));
 	const [customWispUrl, setCustomWispUrl] = useState(() => readSetting("ionium-wisp-url", ""));
 	const [cloakPreset, setCloakPreset] = useState(() => readSetting("ionium-cloak", "ionium"));
 	const [panicKey, setPanicKey] = useState(() => readSetting("ionium-panic-key", "`"));
 	const [panicUrl, setPanicUrl] = useState(() => readSetting("ionium-panic-url", "https://google.com/"));
-	const [tabs, setTabs] = useState([{ id: crypto.randomUUID(), history: [], index: -1 }]);
-	const [activeId, setActiveId] = useState(tabs[0].id);
+	const [tabs, setTabs] = useState(loadTabs);
+	const [activeId, setActiveId] = useState(() => {
+		const storedId = readSetting("ionium-active-tab", "");
+		return tabs.some((tab) => tab.id === storedId) ? storedId : tabs[0].id;
+	});
+	const [bookmarks, setBookmarks] = useState(loadBookmarks);
+	const [history, setHistory] = useState(loadHistory);
 	const [address, setAddress] = useState("");
 	const [settingsOpen, setSettingsOpen] = useState(false);
+	const [historyOpen, setHistoryOpen] = useState(false);
+	const [tabMenu, setTabMenu] = useState(null);
 	const [loading, setLoading] = useState(false);
 	const [pageError, setPageError] = useState("");
 	const [pageLoaded, setPageLoaded] = useState(false);
@@ -217,6 +293,18 @@ function App() {
 	const panicFrameListenerRef = useRef(null);
 	const activeTab = tabs.find((tab) => tab.id === activeId) || tabs[0];
 	const currentUrl = activeTab?.history[activeTab.index] || "";
+	const isBookmarked = bookmarks.some((bookmark) => bookmark.url === currentUrl);
+
+	useEffect(() => saveJsonSetting("ionium-tabs", tabs), [tabs]);
+	useEffect(() => {
+		try {
+			localStorage.setItem("ionium-active-tab", activeId);
+		} catch (error) {
+			console.error("Unable to save the active tab in local storage.", error);
+		}
+	}, [activeId]);
+	useEffect(() => saveJsonSetting("ionium-bookmarks", bookmarks), [bookmarks]);
+	useEffect(() => saveJsonSetting("ionium-history", history), [history]);
 
 	useEffect(() => {
 		localStorage.setItem("ionium-backend", backend);
@@ -283,13 +371,13 @@ function App() {
 					if (frameRef.current?.tabId !== activeTab.id || frameRef.current?.element !== frame) {
 						frameRef.current = { tabId: activeTab.id, element: frame, frame: controller.createFrame(frame) };
 					}
-					frameRef.current.frame.go(currentUrl);
+					frameRef.current.frame.go(getYouTubeEmbedUrl(currentUrl));
 				} else {
 					await configureBareMux(transport, wispUrl);
 					const registration = await navigator.serviceWorker.register(appAssetPath("/uv/sw.js"), { scope: appAssetPath("/uv/") });
 					await waitForActiveWorker(registration);
 					if (cancelled) return;
-					const encoded = window.__uv$config.encodeUrl(currentUrl);
+					const encoded = window.__uv$config.encodeUrl(getYouTubeEmbedUrl(currentUrl));
 					frame.src = `${appAssetPath("/uv/service/")}${encoded}`;
 				}
 			} catch (error) {
@@ -365,8 +453,39 @@ function App() {
 		setAddress("");
 	}
 
+	function duplicateTab(id) {
+		const source = tabs.find((tab) => tab.id === id);
+		if (!source) return;
+		const duplicate = { ...source, id: crypto.randomUUID(), pinned: false, history: [...source.history] };
+		setTabs((existing) => {
+			const index = existing.findIndex((tab) => tab.id === id);
+			return [...existing.slice(0, index + 1), duplicate, ...existing.slice(index + 1)];
+		});
+		setActiveId(duplicate.id);
+		setTabMenu(null);
+	}
+
+	function toggleTabPin(id) {
+		setTabs((existing) => existing.map((tab) => tab.id === id ? { ...tab, pinned: !tab.pinned } : tab));
+		setTabMenu(null);
+	}
+
+	function reorderTabs(fromId, toId) {
+		if (!fromId || fromId === toId) return;
+		setTabs((existing) => {
+			const fromIndex = existing.findIndex((tab) => tab.id === fromId);
+			const toIndex = existing.findIndex((tab) => tab.id === toId);
+			if (fromIndex < 0 || toIndex < 0) return existing;
+			const reordered = [...existing];
+			const [moved] = reordered.splice(fromIndex, 1);
+			reordered.splice(toIndex, 0, moved);
+			return reordered;
+		});
+	}
+
 	function closeTab(event, id) {
 		event.stopPropagation();
+		setTabMenu(null);
 		if (tabs.length === 1) {
 			const replacement = { id: crypto.randomUUID(), history: [], index: -1 };
 			setTabs([replacement]);
@@ -388,8 +507,19 @@ function App() {
 			history.push(destination);
 			return { ...tab, history, index: history.length - 1 };
 		}));
+		setHistory((existing) => [
+			{ title: new URL(destination).hostname.replace(/^www\./, ""), url: destination, visitedAt: Date.now() },
+			...existing.filter((entry) => entry.url !== destination),
+		].slice(0, 250));
 		setAddress(destination);
 		addressRef.current?.blur();
+	}
+
+	function toggleBookmark() {
+		if (!currentUrl) return;
+		setBookmarks((existing) => isBookmarked
+			? existing.filter((bookmark) => bookmark.url !== currentUrl)
+			: [...existing, { title: new URL(currentUrl).hostname.replace(/^www\./, ""), url: currentUrl }]);
 	}
 
 	function moveHistory(direction) {
@@ -454,9 +584,29 @@ function App() {
 							const tabUrl = tab.history[tab.index];
 							const label = tabUrl ? new URL(tabUrl).hostname.replace(/^www\./, "") : "New tab";
 							return (
-								<button className={`tab ${tab.id === activeId ? "active" : ""}`} role="tab" aria-selected={tab.id === activeId} key={tab.id} onClick={() => setActiveId(tab.id)}>
+								<button
+									className={`tab ${tab.id === activeId ? "active" : ""} ${tab.pinned ? "pinned" : ""}`}
+									role="tab"
+									aria-selected={tab.id === activeId}
+									draggable
+									key={tab.id}
+									onClick={() => setActiveId(tab.id)}
+									onContextMenu={(event) => {
+										event.preventDefault();
+										setTabMenu({ id: tab.id, x: event.clientX, y: event.clientY });
+									}}
+									onDragStart={(event) => {
+										event.dataTransfer.effectAllowed = "move";
+										event.dataTransfer.setData("text/plain", tab.id);
+									}}
+									onDragOver={(event) => event.preventDefault()}
+									onDrop={(event) => {
+										event.preventDefault();
+										reorderTabs(event.dataTransfer.getData("text/plain"), tab.id);
+									}}
+								>
 									<span className="tab-favicon"><Globe2 size={13} /></span>
-									<span className="tab-label">{label}</span>
+									<span className="tab-label">{tab.pinned ? "" : label}</span>
 									<span className="tab-index">{String(index + 1).padStart(2, "0")}</span>
 									<span className="tab-close" role="button" aria-label="Close tab" onClick={(event) => closeTab(event, tab.id)}><X size={13} /></span>
 								</button>
@@ -479,6 +629,9 @@ function App() {
 						<kbd><Command size={11} /> L</kbd>
 					</form>
 					<div className="nav-tools">
+						<button className={`icon-button bookmark-current ${isBookmarked ? "saved" : ""}`} aria-label={isBookmarked ? "Remove bookmark" : "Bookmark this page"} title={isBookmarked ? "Remove bookmark" : "Bookmark this page"} disabled={!currentUrl} onClick={toggleBookmark}>{isBookmarked ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}</button>
+						<button className="icon-button" aria-label="Browsing history" title="Browsing history" onClick={() => setHistoryOpen(true)}><History size={16} /></button>
+						{isYouTubeUrl(currentUrl) && <a className="icon-button youtube-direct-link" href={currentUrl} target="_blank" rel="noopener noreferrer" aria-label="Open YouTube directly outside the proxy" title="Open YouTube directly outside the proxy"><ExternalLink size={16} /></a>}
 						<button className={`icon-button engine-quick-toggle ${backend}`} aria-label={`Switch to ${backend === "scramjet" ? "Ultraviolet" : "Scramjet"}`} title={`Switch to ${backend === "scramjet" ? "Ultraviolet" : "Scramjet"}`} onClick={() => setBackend(backend === "scramjet" ? "uv" : "scramjet")}><Shuffle size={16} /></button>
 						<button className="icon-button cloaker-button" aria-label="Open Ionium in an about:blank pop-out" title="Open Ionium in an about:blank pop-out" onClick={cloakTab}><ExternalLink size={16} /></button>
 					</div>
@@ -486,25 +639,139 @@ function App() {
 
 				<nav className="bookmarks-bar" aria-label="Bookmarks">
 					<div className="bookmark-section-label"><Bookmark size={13} /><span>Favourites</span></div>
-					{bookmarks.map((bookmark) => <button key={bookmark.title} className="bookmark-link" onClick={() => navigateTo(bookmark.url)}>{bookmark.title}</button>)}
+					{bookmarks.map((bookmark) => <button key={bookmark.url} className="bookmark-link" onClick={() => navigateTo(bookmark.url)}>{bookmark.title}</button>)}
 					<span className="bookmark-spacer" />
 					<button className="engine-indicator" onClick={() => setSettingsOpen(true)}><span className={`engine-dot ${backend}`} />{backend === "scramjet" ? "Scramjet" : "Ultraviolet"}<span className="engine-divider" />Local session</button>
 				</nav>
 			</header>
 
+			{tabMenu && (
+				<>
+					<button className="context-dismiss" aria-label="Close tab menu" onClick={() => setTabMenu(null)} />
+					<div className="tab-context-menu" style={{ left: Math.min(tabMenu.x, window.innerWidth - 180), top: Math.min(tabMenu.y, window.innerHeight - 130) }} role="menu">
+						<button role="menuitem" onClick={() => duplicateTab(tabMenu.id)}><Copy size={14} /> Duplicate tab</button>
+						<button role="menuitem" onClick={() => toggleTabPin(tabMenu.id)}><Pin size={14} /> {tabs.find((tab) => tab.id === tabMenu.id)?.pinned ? "Unpin tab" : "Pin tab"}</button>
+						<button role="menuitem" onClick={(event) => closeTab(event, tabMenu.id)}><X size={14} /> Close tab</button>
+					</div>
+				</>
+			)}
+
 			<main className="browser-view">
 				{currentUrl ? (
 					<div className="page-stage">
-						<iframe key={`${activeTab.id}-${backend}`} ref={iframeRef} title="Proxied page" className={`page-frame ${pageLoaded ? "visible" : ""}`} onLoad={onFrameLoad} />
+						<iframe
+							key={`${activeTab.id}-${backend}`}
+							ref={iframeRef}
+							title="Proxied page"
+							className={`page-frame ${pageLoaded ? "visible" : ""}`}
+							allow="autoplay; encrypted-media; fullscreen; picture-in-picture; accelerometer; gyroscope; web-share"
+							allowFullScreen
+							onLoad={onFrameLoad}
+						/>
 						{loading && <div className="page-state loading-state"><LoaderCircle className="spin" size={22} /><span>Connecting securely</span><small>{new URL(currentUrl).hostname}</small></div>}
-						{pageError && <div className="page-state error-state"><div className="error-icon"><CircleHelp size={20} /></div><h2>Page unavailable</h2><p>{pageError}</p><div className="error-actions"><button className="primary-button" onClick={reload}><RotateCw size={15} /> Try again</button><button className="subtle-button" onClick={addTab}>New tab</button></div></div>}
+						{pageError && <div className="page-state error-state"><div className="error-icon"><CircleHelp size={20} /></div><h2>Page unavailable</h2><p>{pageError}</p><div className="error-actions"><button className="primary-button" onClick={reload}><RotateCw size={15} /> Try again</button><button className="subtle-button" onClick={() => setBackend(backend === "scramjet" ? "uv" : "scramjet")}>Try {backend === "scramjet" ? "Ultraviolet" : "Scramjet"}</button><button className="subtle-button" onClick={addTab}>New tab</button></div></div>}
 					</div>
 				) : (
 					<NewTab searchEngine={searchEngine} navigateTo={navigateTo} setSettingsOpen={setSettingsOpen} />
 				)}
 			</main>
 
+			{historyOpen && <HistoryModal entries={history} navigateTo={(url) => { navigateTo(url); setHistoryOpen(false); }} onClear={() => setHistory([])} onClose={() => setHistoryOpen(false)} />}
 			{settingsOpen && <SettingsModal backend={backend} setBackend={setBackend} searchEngine={searchEngine} setSearchEngine={setSearchEngine} transport={transport} setTransport={setTransport} customWispUrl={customWispUrl} setCustomWispUrl={setCustomWispUrl} cloakPreset={cloakPreset} setCloakPreset={setCloakPreset} panicKey={panicKey} setPanicKey={setPanicKey} panicUrl={panicUrl} setPanicUrl={setPanicUrl} onClose={() => setSettingsOpen(false)} />}
+		</div>
+	);
+}
+
+function LocalClock() {
+	const [now, setNow] = useState(() => new Date());
+	const [use24Hour, setUse24Hour] = useState(() => readSetting("ionium-clock-24h", "false") === "true");
+	const [showSeconds, setShowSeconds] = useState(() => readSetting("ionium-clock-seconds", "true") === "true");
+	const [compactDate, setCompactDate] = useState(() => readSetting("ionium-clock-compact-date", "false") === "true");
+	const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+	useEffect(() => {
+		let timeout;
+		function updateClock() {
+			setNow(new Date());
+			timeout = window.setTimeout(updateClock, 1000 - (Date.now() % 1000));
+		}
+		timeout = window.setTimeout(updateClock, 1000 - (Date.now() % 1000));
+		return () => window.clearTimeout(timeout);
+	}, []);
+
+	useEffect(() => {
+		try {
+			localStorage.setItem("ionium-clock-24h", String(use24Hour));
+		} catch (error) {
+			console.error("Unable to save the clock format preference.", error);
+		}
+	}, [use24Hour]);
+
+	useEffect(() => {
+		try {
+			localStorage.setItem("ionium-clock-seconds", String(showSeconds));
+		} catch (error) {
+			console.error("Unable to save the clock seconds preference.", error);
+		}
+	}, [showSeconds]);
+
+	useEffect(() => {
+		try {
+			localStorage.setItem("ionium-clock-compact-date", String(compactDate));
+		} catch (error) {
+			console.error("Unable to save the clock date preference.", error);
+		}
+	}, [compactDate]);
+
+	const time = new Intl.DateTimeFormat(undefined, {
+		hour: "2-digit",
+		minute: "2-digit",
+		second: showSeconds ? "2-digit" : undefined,
+		hour12: !use24Hour,
+	}).format(now);
+	const date = new Intl.DateTimeFormat(undefined, compactDate
+		? { dateStyle: "medium" }
+		: { weekday: "long", month: "long", day: "numeric", year: "numeric" }
+	).format(now);
+
+	return (
+		<div className="local-clock" aria-label={`Local time in ${timeZone}`}>
+			<time className="clock-time">{time}</time>
+			<div className="clock-date">{date}<span>{timeZone}</span></div>
+			<div className="clock-options">
+				<button onClick={() => setUse24Hour((value) => !value)} aria-label={`Switch to ${use24Hour ? "12" : "24"}-hour time`}>{use24Hour ? "24H" : "12H"}</button>
+				<button onClick={() => setShowSeconds((value) => !value)} aria-pressed={showSeconds}>{showSeconds ? "SEC ON" : "SEC OFF"}</button>
+				<button onClick={() => setCompactDate((value) => !value)} aria-pressed={compactDate}>{compactDate ? "SHORT DATE" : "LONG DATE"}</button>
+			</div>
+		</div>
+	);
+}
+
+function HistoryModal({ entries, navigateTo, onClear, onClose }) {
+	const [query, setQuery] = useState("");
+	const filteredEntries = entries.filter((entry) =>
+		`${entry.title} ${entry.url}`.toLowerCase().includes(query.trim().toLowerCase())
+	);
+
+	return (
+		<div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+			<section className="history-modal" role="dialog" aria-modal="true" aria-labelledby="history-title">
+				<header className="modal-header">
+					<div><span className="modal-kicker">IONIUM / YOUR ACTIVITY</span><h2 id="history-title">Browsing history</h2></div>
+					<button className="icon-button" onClick={onClose} aria-label="Close history"><X size={18} /></button>
+				</header>
+				<div className="history-search"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search history" aria-label="Search browsing history" autoFocus /></div>
+				<div className="history-list">
+					{filteredEntries.length ? filteredEntries.map((entry) => (
+						<button key={`${entry.url}-${entry.visitedAt}`} className="history-entry" onClick={() => navigateTo(entry.url)}>
+							<span className="history-entry-icon"><Globe2 size={15} /></span>
+							<span className="history-entry-copy"><strong>{entry.title}</strong><small>{entry.url}</small></span>
+							<time dateTime={new Date(entry.visitedAt).toISOString()}>{new Date(entry.visitedAt).toLocaleString()}</time>
+						</button>
+					)) : <p className="history-empty">{query ? "No matching pages." : "Pages you visit will appear here."}</p>}
+				</div>
+				<footer className="modal-footer"><button className="subtle-button" onClick={onClear} disabled={!entries.length}>Clear history</button><button className="primary-button" onClick={onClose}>Done</button></footer>
+			</section>
 		</div>
 	);
 }
@@ -516,6 +783,7 @@ function NewTab({ searchEngine, navigateTo, setSettingsOpen }) {
 		<section className="newtab-page">
 			<div className="newtab-grid" />
 			<div className="newtab-content">
+				<LocalClock />
 				<div className="welcome-mark"><div className="welcome-mark-core">I</div><div className="orbit orbit-one" /><div className="orbit orbit-two" /></div>
 				<p className="eyebrow"><span className="eyebrow-line" />YOUR SPACE, IN MOTION<span className="eyebrow-line" /></p>
 				<h1>Good to see you<span className="period">.</span></h1>

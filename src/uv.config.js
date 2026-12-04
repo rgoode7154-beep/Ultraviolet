@@ -1,11 +1,17 @@
 /*global Ultraviolet*/
+const configScriptUrl =
+	typeof document !== "undefined" && document.currentScript
+		? document.currentScript.src
+		: self.location.href;
+const configAssetPath = (path) => new URL(path, configScriptUrl).pathname;
+
 self.__uv$config = {
-	prefix: "/service/",
+	prefix: configAssetPath("./service/"),
 	encodeUrl: Ultraviolet.codec.xor.encode,
 	decodeUrl: Ultraviolet.codec.xor.decode,
-	handler: "/uv.handler.js",
-	client: "/uv.client.js",
-	bundle: "/uv.bundle.js",
-	config: "/uv.config.js",
-	sw: "/uv.sw.js",
+	handler: configAssetPath("./uv.handler.js"),
+	client: configAssetPath("./uv.client.js"),
+	bundle: configAssetPath("./uv.bundle.js"),
+	config: configAssetPath("./uv.config.js"),
+	sw: configAssetPath("./uv.sw.js"),
 };

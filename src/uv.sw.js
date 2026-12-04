@@ -27,6 +27,14 @@ const cspHeaders = [
 ];
 const emptyMethods = ["GET", "HEAD"];
 
+self.addEventListener("install", (event) => {
+	event.waitUntil(self.skipWaiting());
+});
+
+self.addEventListener("activate", (event) => {
+	event.waitUntil(self.clients.claim());
+});
+
 class UVServiceWorker extends Ultraviolet.EventEmitter {
 	constructor(config = __uv$config) {
 		super();

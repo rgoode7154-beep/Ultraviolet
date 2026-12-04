@@ -30,6 +30,7 @@ await cp("node_modules/@mercuryworkshop/epoxy-transport/dist", "public/epoxy", {
 await cp("node_modules/@mercuryworkshop/libcurl-transport/dist", "public/libcurl", { recursive: true });
 await cp("node_modules/@mercuryworkshop/bare-mux/dist", "public/bare-mux", { recursive: true });
 await cp("node_modules/@mercuryworkshop/epoxy-tls/full", "public/assets", { recursive: true });
+await copyFile("src/uv.config.js", "public/uv/uv.config.js");
 
 let builder = await build({
 	platform: "browser",

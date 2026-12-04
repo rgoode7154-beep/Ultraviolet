@@ -1,64 +1,65 @@
-<p align="center"><img src="https://raw.githubusercontent.com/titaniumnetwork-dev/Ultraviolet-Static/main/public/uv.png" height="250"></p>
+# Ionium
 
-<h1 align="center">Ultraviolet</h1>
+Ionium is a CSS-styled React browser shell with embedded Ultraviolet and Scramjet proxy engines. It uses Vite for the static frontend and includes an Express/Wisp server for self-hosted deployments.
 
-<a href="https://www.npmjs.com/package/@titaniumnetwork-dev/ultraviolet"><img src="https://img.shields.io/npm/v/@titaniumnetwork-dev/ultraviolet.svg?maxAge=3600" alt="npm version" /></a>
+## Requirements
 
-> [!CAUTION]
-> Please note that this project is fully unsupported! It has been superseded by [Scramjet](https://github.com/MercuryWorkshop/scramjet).
+- Node.js 20 or newer
+- npm
+- A modern browser with Service Worker support
 
-Ultraviolet is a highly advanced web proxy used for evading internet censorship or accessing websites in a controlled sandbox. It is designed with security and performance in mind. Ultraviolet intercepts HTTP requests with a service worker, while adhering to the [TompHTTP specifications](https://github.com/tomphttp) and is a leader in innovative web proxy technologies.
-
-## Features
-
-Ultraviolet offers several features that set it apart from its predecessors, including CAPTCHA and hCAPTCHA support, URL encoding settings for added security, client-side configuration via service-workers, high speed compared to other web proxies, blacklist settings and more for easy hosting, leak prevention, regular updates, and improved resource usage and speed for better setups with a dedicated server instance.
-
-## Supported Sites
-
-Some of the popular websites that Ultraviolet supports include:
-
-- [Google](https://google.com)
-- [Youtube](https://www.youtube.com)
-- [Spotify](https://spotify.com)
-- [Discord](https://discord.com)
-- [Reddit](https://reddit.com)
-- [GeForce NOW](https://play.geforcenow.com/)
-- [now.gg](https://now.gg)
-
-## Used by
-
-- [Holy Unblocker LTS](https://github.com/QuiteAFancyEmerald/Holy-Unblocker)
-- [Alu](https://github.com/titaniumnetwork-dev/Alu)
-- [Incognito](https://github.com/titaniumnetwork-dev/Incognito)
-- [Nebula](https://github.com/NebulaServices/Nebula)
-- [AnuraOS](https://github.com/MercuryWorkshop/anuraOS)
-- [Terbium](https://github.com/TerbiumOS/webOS)
-- [Metallic](https://github.com/Metallic-Web/Metallic)
-
-## Upgrading
-
-A guide for updating from any version to v3 can be found [here](https://github.com/titaniumnetwork-dev/Ultraviolet/wiki/Upgrading).
-
-## Older Ultraviolet versions
-
-Starting from v3, Ultraviolet uses [bare-mux](https://github.com/MercuryWorkshop/bare-mux), a library that allows you to switch out your Bare client.
-
-If you operate using an older Ultraviolet, we encourage you to update.
-
-If you're too lazy to do either of the above, you can install an outdated and unsupported version of Ultraviolet.
+## Install and run
 
 ```sh
-npm install @titaniumnetwork-dev/ultraviolet@1
+npm install
+npm run dev
 ```
 
-## Changelog
+`npm run dev` builds the Ultraviolet assets, builds the frontend, and starts the local server on port `3000`. To run the server after building:
 
-Changes are documented in the [changelog](./CHANGELOG.md).
+```sh
+npm run build
+npm start
+```
 
-## Deployment
+Set `PORT` to change the server's listening port. The server exposes `/healthz` for a basic health check.
 
-The GitHub Pages workflow builds and publishes the static browser UI from `web-dist`. To run the included server locally, use `npm start`. For a complete and customizable self-hosted setup, see [Ultraviolet-App](https://github.com/titaniumnetwork-dev/Ultraviolet-App).
+## Proxy engines and transport
 
-## Documentation
+The project currently consumes Ultraviolet, Scramjet, Bare-Mux, Epoxy, Libcurl, and Wisp from the versions in `package.json`. `npm run build:uv` creates the Ultraviolet browser bundles; the Vite build produces the frontend in `web-dist/`. Scramjet and transport assets are copied into `public/` during the UV build.
 
-Documentation can be found in the [wiki](https://github.com/titaniumnetwork-dev/Ultraviolet/wiki).
+The browser UI lets you select Scramjet or Ultraviolet per active tab. Scramjet uses Epoxy; Ultraviolet uses Bare-Mux with the selected Epoxy or Libcurl transport. Both engines use the configured Wisp WebSocket endpoint. Their service workers use separate `/scram/` and `/uv/` scopes and activate immediately.
+
+To use a custom Wisp endpoint, open **Settings → Wisp server** and enter a `ws://` or `wss://` URL. A secure (`https://`) Ionium deployment requires `wss://`. Without a custom endpoint, the browser uses the local `/wisp/` route when available.
+
+To test a fork of one of these packages, update the corresponding dependency in `package.json` to the fork's published package or Git URL, then run `npm install` and `npm run build`. The repository does not currently declare external Git submodules.
+
+## Deploy
+
+For a self-hosted deployment, build and run the included Node server:
+
+```sh
+npm ci
+npm run build
+npm start
+```
+
+The server serves `web-dist/`, static proxy assets, and the Wisp WebSocket route. Configure your reverse proxy to forward both HTTP requests and WebSocket upgrades, and set `PORT` as needed. For a static-only deployment, publish `web-dist/` and configure a reachable Wisp endpoint in Ionium's settings; static hosting does not provide the included Wisp server.
+
+The included Wisp server disables direct-IP, loopback/private-IP, and UDP-stream access by default. Review the Wisp deployment policy and keep these restrictions in place when exposing the service publicly.
+
+## Browser data
+
+Tabs and their clean target URLs, pin state, bookmarks, browsing history, and preferences are stored locally in the browser's `localStorage`. Tabs can be reordered by dragging and duplicated or pinned from the right-click menu. Data is not synchronized to a server. The New Tab dashboard clock uses the browser's local time zone and supports 12/24-hour display, seconds, and long/short date formats.
+
+Direct YouTube watch, Shorts, and live-stream links open through YouTube's standard embed player. Ionium keeps the original URL in tab history; it does not bypass YouTube sign-in, age, or other access restrictions.
+
+For YouTube pages, the browser toolbar also provides a direct-open link that opens the original URL in a new tab outside the proxy. This is a fallback for cases where YouTube does not accept the proxy connection.
+
+## Project layout
+
+- `src/` — React browser shell, styling, and Ultraviolet source
+- `public/` — static proxy assets and app icon
+- `build.js` — builds Ultraviolet and stages proxy assets
+- `server.js` — Express static server and Wisp WebSocket route
+- `vite.config.js` — frontend build configuration
