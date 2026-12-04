@@ -56,6 +56,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
 .address-form kbd { display: flex; align-items: center; gap: 2px; white-space: nowrap; color: #616960; font: 10px var(--mono); }
 .nav-tools { gap: 4px; }
 .cloaker-button { color: #a6d873; }
+.engine-quick-toggle.scramjet { color: #b7f36b; background: #222b1e; }
+.engine-quick-toggle.uv { color: #ffad7c; background: #30251f; }
+.engine-quick-toggle:hover { filter: brightness(1.2); }
 .bookmarks-bar { height: 35px; display: flex; align-items: center; gap: 5px; padding: 0 18px; border-top: 1px solid #202521; }
 .bookmark-section-label { display: flex; align-items: center; gap: 6px; margin-right: 10px; color: #778078; font: 9px var(--mono); text-transform: uppercase; letter-spacing: .04em; }
 .bookmark-section-label svg { color: #9baa95; }
@@ -135,7 +138,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
 
 .modal-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 20px; background: #070908bd; backdrop-filter: blur(7px); animation: fadein .16s ease both; }
 @keyframes fadein { from { opacity: 0; } to { opacity: 1; } }
-.settings-modal { width: min(100%, 470px); overflow: hidden; border: 1px solid #343b35; border-radius: 12px; background: #171a18; box-shadow: 0 26px 90px #00000075; animation: modal-in .2s ease both; }
+.settings-modal { width: min(100%, 470px); max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; border: 1px solid #343b35; border-radius: 12px; background: #171a18; box-shadow: 0 26px 90px #00000075; animation: modal-in .2s ease both; }
 @keyframes modal-in { from { opacity: 0; transform: translateY(7px) scale(.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
 .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 21px 23px 17px; border-bottom: 1px solid #292e2a; }
 .modal-kicker { color: #879a76; font: 9px var(--mono); letter-spacing: .07em; }
@@ -158,6 +161,37 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
 .segmented-control button { height: 31px; border: 0; border-radius: 5px; background: transparent; color: #919991; font-size: 10px; cursor: pointer; }
 .segmented-control button:hover { color: white; }
 .segmented-control button.selected { background: #30372e; color: #e4ebdf; box-shadow: 0 1px 3px #00000042; }
+.transport-settings { padding-bottom: 18px; }
+.wisp-settings { padding-top: 18px; padding-bottom: 15px; }
+.wisp-label { display: block; margin-bottom: 6px; color: #858e85; font-size: 9px; }
+.wisp-input-row { display: flex; align-items: center; gap: 7px; }
+.wisp-input { width: 100%; min-width: 0; height: 34px; padding: 0 9px; border: 1px solid #343b35; border-radius: 6px; outline: 0; background: #111412; color: #dce2da; font: 10px var(--mono); }
+.wisp-input:focus { border-color: #6b884b; }
+.wisp-apply { min-height: 34px; flex: 0 0 auto; padding: 0 11px; }
+.wisp-error { margin: 7px 0 0; color: #ff9a83; font-size: 9px; }
+.wisp-active { min-width: 0; display: flex; align-items: flex-start; gap: 7px; margin-top: 10px; color: #818a81; font-size: 9px; line-height: 1.6; }
+.wisp-active > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.wisp-active code { color: #aab8a2; font: 9px var(--mono); }
+.wisp-dot { width: 7px; height: 7px; flex: 0 0 auto; margin-top: 4px; border-radius: 50%; background: #a7df75; box-shadow: 0 0 7px #a7df7544; }
+.wisp-dot.custom { background: #8bc7ff; box-shadow: 0 0 7px #8bc7ff44; }
+.wisp-reset { margin-top: 7px; padding: 0; border: 0; background: transparent; color: #91a47d; font-size: 9px; cursor: pointer; }
+.wisp-reset:hover { color: var(--mint); }
+.cloak-settings { padding-top: 18px; padding-bottom: 18px; }
+.cloak-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.cloak-option { min-width: 0; height: 43px; display: flex; align-items: center; gap: 9px; padding: 0 9px; border: 1px solid #303630; border-radius: 7px; background: #1b1f1c; color: #aab2aa; font-size: 10px; text-align: left; cursor: pointer; transition: background .16s ease, border-color .16s ease; }
+.cloak-option:hover { background: #222722; color: #e5e9e3; }
+.cloak-option.selected { border-color: #627d48; background: #22291f; color: #e5e9e3; }
+.cloak-icon { width: 25px; height: 25px; display: grid; flex: 0 0 auto; place-items: center; border-radius: 7px; color: #fff; font-size: 9px; font-weight: 800; }
+.cloak-option > span:nth-child(2) { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloak-option > svg { color: var(--mint); }
+.panic-settings { padding-top: 18px; }
+.panic-symbol { color: #ffab78; background: #34251d; }
+.panic-controls { display: grid; grid-template-columns: 132px minmax(0, 1fr); align-items: center; gap: 7px 10px; }
+.panic-key-button { grid-column: 1; grid-row: 1 / span 2; min-width: 0; height: 42px; border: 1px solid #3c443c; border-radius: 7px; background: #111412; color: #e1e6df; font: 11px var(--mono); cursor: pointer; }
+.panic-key-button:hover, .panic-key-button.capturing { border-color: #79985a; color: var(--mint); }
+.panic-url-label { align-self: end; color: #858e85; font-size: 9px; }
+.panic-url-input { width: 100%; min-width: 0; height: 30px; padding: 0 9px; border: 1px solid #343b35; border-radius: 6px; outline: 0; background: #111412; color: #dce2da; font-size: 10px; }
+.panic-url-input:focus { border-color: #6b884b; }
 .search-settings { border-bottom: 0; padding-bottom: 17px; }
 .modal-note { display: flex; align-items: center; gap: 8px; margin: 0 23px; padding: 11px 0; border-top: 1px solid #292e2a; color: #899387; font-size: 9px; }
 .modal-note svg { flex: 0 0 auto; color: #a6d873; }
@@ -200,4 +234,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--mint); outl
 	.modal-header, .settings-section { padding-left: 17px; padding-right: 17px; }
 	.modal-note { margin: 0 17px; }
 	.modal-footer { padding-left: 17px; padding-right: 17px; }
+	.panic-controls { grid-template-columns: 1fr; }
+	.panic-key-button, .panic-url-label, .panic-url-input { grid-column: 1; grid-row: auto; }
+	.panic-key-button { height: 34px; }
 }

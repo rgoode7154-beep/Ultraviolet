@@ -39,6 +39,10 @@ app.use(
 	express.static(resolve(root, "node_modules/@mercuryworkshop/epoxy-transport/dist"))
 );
 app.use(
+	"/libcurl",
+	express.static(resolve(root, "node_modules/@mercuryworkshop/libcurl-transport/dist"))
+);
+app.use(
 	"/bare-mux",
 	express.static(resolve(root, "node_modules/@mercuryworkshop/bare-mux/dist"))
 );

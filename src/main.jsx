@@ -23,6 +23,7 @@ import {
 	Search,
 	Settings2,
 	ShieldCheck,
+	Shuffle,
 	Sparkles,
 	X,
 } from "lucide-react";
@@ -43,7 +44,45 @@ const bookmarks = [
 ];
 
 let scramjetControllerPromise;
+let scramjetTransportUrl = null;
 let bareMuxConnectionPromise;
+let bareMuxTransportKey = null;
+
+function appBasePath() {
+	return new URL(".", document.baseURI).pathname.replace(/\/+$/, "");
+}
+
+function appAssetPath(path) {
+	return `${appBasePath()}${path}`;
+}
+
+const cloakPresets = [
+	{ id: "ionium", title: "Ionium", label: "Ionium", mark: "I", color: "#26351d" },
+	{ id: "docs", title: "Google Docs", label: "Google Docs", mark: "D", color: "#4285f4" },
+	{ id: "drive", title: "Google Drive", label: "Google Drive", mark: "D", color: "#168c58" },
+	{ id: "campus", title: "Infinite Campus", label: "Infinite Campus", mark: "IC", color: "#315d8a" },
+	{ id: "canvas", title: "Canvas", label: "Canvas", mark: "C", color: "#d94c32" },
+];
+
+function faviconDataUrl(preset) {
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="${preset.color}"/><text x="32" y="43" text-anchor="middle" fill="white" font-family="Arial,sans-serif" font-size="${preset.mark.length > 1 ? 27 : 39}" font-weight="700">${preset.mark}</text></svg>`;
+	return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+function normalizePanicUrl(value) {
+	try {
+		const url = new URL(value.includes("://") ? value : `https://${value}`);
+		return ["http:", "https:"].includes(url.protocol) ? url.href : "https://google.com/";
+	} catch {
+		return "https://google.com/";
+	}
+}
+
+function displayKey(key) {
+	if (key === "`") return "Backtick (`)";
+	if (key === " ") return "Space";
+	return key;
+}
 
 function readSetting(key, fallback) {
 	try {
@@ -63,8 +102,28 @@ function normalizeAddress(input, searchEngine) {
 	return endpoint + encodeURIComponent(value);
 }
 
-function getWispUrl() {
+	function normalizeWispUrl(value) {
+	const endpoint = value.trim();
+	if (!endpoint) return "";
+	const url = new URL(endpoint);
+	if (url.protocol !== "ws:" && url.protocol !== "wss:") {
+		throw new Error("Wisp endpoints must use ws:// or wss://.");
+	}
+	if (url.username || url.password) {
+		throw new Error("Wisp endpoints cannot include credentials in the URL.");
+	}
+	if (location.protocol === "https:" && url.protocol !== "wss:") {
+		throw new Error("Use wss:// for a secure Ionium page.");
+	}
+	return url.href;
+}
+
+function getWispUrl(customWispUrl = "") {
+	if (customWispUrl.trim()) return normalizeWispUrl(customWispUrl);
 	const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+	if (location.protocol === "https:" && appBasePath() !== "") {
+		return "wss://wisp.mercurywork.shop/";
+	}
 	return `${protocol}//${location.host}/wisp/`;
 }
 
@@ -87,46 +146,62 @@ function waitForActiveWorker(registration) {
 	});
 }
 
-function configureBareMux() {
+function configureBareMux(transport, wispUrl) {
 	if (!bareMuxConnectionPromise) {
-		bareMuxConnectionPromise = (async () => {
-			const connection = new BareMuxConnection("/bare-mux/worker.js");
-			await connection.setTransport("/epoxy/index.mjs", [{ wisp: getWispUrl() }]);
-			return connection;
-		})();
+		bareMuxConnectionPromise = Promise.resolve(new BareMuxConnection(appAssetPath("/bare-mux/worker.js")));
 	}
-	return bareMuxConnectionPromise;
+	return bareMuxConnectionPromise.then(async (connection) => {
+		const transportKey = `${transport}:${wispUrl}`;
+		if (bareMuxTransportKey !== transportKey) {
+			const path = appAssetPath(transport === "libcurl" ? "/libcurl/index.mjs" : "/epoxy/index.mjs");
+			await connection.setTransport(path, [{ wisp: wispUrl }]);
+			bareMuxTransportKey = transportKey;
+		}
+		return connection;
+	});
 }
 
-async function getScramjetController() {
+async function getScramjetController(wispUrl) {
 	if (!scramjetControllerPromise) {
 		scramjetControllerPromise = (async () => {
-			const registration = await navigator.serviceWorker.register("/scram/sw.js", { scope: "/scram/" });
+			const registration = await navigator.serviceWorker.register(appAssetPath("/scram/sw.js"), { scope: appAssetPath("/scram/") });
 			const serviceworker = await waitForActiveWorker(registration);
 			const config = {
 				...controllerConfig,
-				prefix: "/scram/",
-				scramjetPath: "/scramjet/scramjet.js",
-				injectPath: "/controller/controller.inject.js",
-				wasmPath: "/scramjet/scramjet.wasm",
+				prefix: appAssetPath("/scram/"),
+				scramjetPath: appAssetPath("/scramjet/scramjet.js"),
+				injectPath: appAssetPath("/controller/controller.inject.js"),
+				wasmPath: appAssetPath("/scramjet/scramjet.wasm"),
 				virtualWasmPath: "scramjet.wasm.js",
 			};
 			const controller = new Controller({
 				serviceworker,
-				transport: new EpoxyTransport({ wisp: getWispUrl() }),
+				transport: new EpoxyTransport({ wisp: wispUrl }),
 				config,
 				scramjetConfig: defaultConfig,
 			});
 			await controller.wait();
+			scramjetTransportUrl = wispUrl;
 			return controller;
 		})();
 	}
-	return scramjetControllerPromise;
+	return scramjetControllerPromise.then((controller) => {
+		if (scramjetTransportUrl !== wispUrl) {
+			controller.setTransport(new EpoxyTransport({ wisp: wispUrl }));
+			scramjetTransportUrl = wispUrl;
+		}
+		return controller;
+	});
 }
 
 function App() {
 	const [backend, setBackend] = useState(() => readSetting("ionium-backend", "scramjet"));
 	const [searchEngine, setSearchEngine] = useState(() => readSetting("ionium-search", "DuckDuckGo"));
+	const [transport, setTransport] = useState(() => readSetting("ionium-transport", "epoxy"));
+	const [customWispUrl, setCustomWispUrl] = useState(() => readSetting("ionium-wisp-url", ""));
+	const [cloakPreset, setCloakPreset] = useState(() => readSetting("ionium-cloak", "ionium"));
+	const [panicKey, setPanicKey] = useState(() => readSetting("ionium-panic-key", "`"));
+	const [panicUrl, setPanicUrl] = useState(() => readSetting("ionium-panic-url", "https://google.com/"));
 	const [tabs, setTabs] = useState([{ id: crypto.randomUUID(), history: [], index: -1 }]);
 	const [activeId, setActiveId] = useState(tabs[0].id);
 	const [address, setAddress] = useState("");
@@ -138,6 +213,8 @@ function App() {
 	const iframeRef = useRef(null);
 	const frameRef = useRef(null);
 	const timeoutRef = useRef(null);
+	const panicConfigRef = useRef({ key: panicKey, url: panicUrl });
+	const panicFrameListenerRef = useRef(null);
 	const activeTab = tabs.find((tab) => tab.id === activeId) || tabs[0];
 	const currentUrl = activeTab?.history[activeTab.index] || "";
 
@@ -148,6 +225,33 @@ function App() {
 	useEffect(() => {
 		localStorage.setItem("ionium-search", searchEngine);
 	}, [searchEngine]);
+
+	useEffect(() => {
+		localStorage.setItem("ionium-transport", transport);
+	}, [transport]);
+
+	useEffect(() => {
+		localStorage.setItem("ionium-wisp-url", customWispUrl);
+	}, [customWispUrl]);
+
+	useEffect(() => {
+		localStorage.setItem("ionium-cloak", cloakPreset);
+		const preset = cloakPresets.find((item) => item.id === cloakPreset) || cloakPresets[0];
+		document.title = preset.title;
+		let icon = document.querySelector('link[rel="icon"]');
+		if (!icon) {
+			icon = document.createElement("link");
+			icon.rel = "icon";
+			document.head.append(icon);
+		}
+		icon.href = preset.id === "ionium" ? appAssetPath("/ionium.svg") : faviconDataUrl(preset);
+	}, [cloakPreset]);
+
+	useEffect(() => {
+		localStorage.setItem("ionium-panic-key", panicKey);
+		localStorage.setItem("ionium-panic-url", panicUrl);
+		panicConfigRef.current = { key: panicKey, url: panicUrl };
+	}, [panicKey, panicUrl]);
 
 	useEffect(() => {
 		setAddress(currentUrl);
@@ -170,22 +274,23 @@ function App() {
 
 		async function navigate() {
 			try {
+				const wispUrl = getWispUrl(customWispUrl);
 				const frame = iframeRef.current;
 				if (!frame) return;
 				if (backend === "scramjet") {
-					const controller = await getScramjetController();
+					const controller = await getScramjetController(wispUrl);
 					if (cancelled) return;
 					if (frameRef.current?.tabId !== activeTab.id || frameRef.current?.element !== frame) {
 						frameRef.current = { tabId: activeTab.id, element: frame, frame: controller.createFrame(frame) };
 					}
 					frameRef.current.frame.go(currentUrl);
 				} else {
-					await configureBareMux();
-					const registration = await navigator.serviceWorker.register("/uv/sw.js", { scope: "/uv/" });
+					await configureBareMux(transport, wispUrl);
+					const registration = await navigator.serviceWorker.register(appAssetPath("/uv/sw.js"), { scope: appAssetPath("/uv/") });
 					await waitForActiveWorker(registration);
 					if (cancelled) return;
 					const encoded = window.__uv$config.encodeUrl(currentUrl);
-					frame.src = `${window.__uv$config.prefix}${encoded}`;
+					frame.src = `${appAssetPath("/uv/service/")}${encoded}`;
 				}
 			} catch (error) {
 				if (!cancelled) {
@@ -201,10 +306,44 @@ function App() {
 			cancelled = true;
 			clearTimeout(timeoutRef.current);
 		};
-	}, [activeTab?.id, backend, currentUrl]);
+	}, [activeTab?.id, backend, currentUrl, transport, customWispUrl]);
+
+	function handlePanicKey(event) {
+		const configuredKey = panicConfigRef.current.key;
+		if (event.key.toLowerCase() !== configuredKey.toLowerCase()) return false;
+		event.preventDefault();
+		event.stopPropagation();
+		event.stopImmediatePropagation();
+		window.top.location.replace(normalizePanicUrl(panicConfigRef.current.url));
+		return true;
+	}
+
+	function bindPanicKey(target) {
+		if (panicFrameListenerRef.current) {
+			const { window: previousWindow, listener } = panicFrameListenerRef.current;
+			previousWindow.removeEventListener("keydown", listener, true);
+		}
+		const listener = (event) => handlePanicKey(event);
+		target.addEventListener("keydown", listener, true);
+		panicFrameListenerRef.current = { window: target, listener };
+	}
+
+	useEffect(() => {
+		try {
+			if (iframeRef.current?.contentWindow) bindPanicKey(iframeRef.current.contentWindow);
+		} catch {}
+		return () => {
+			if (panicFrameListenerRef.current) {
+				const { window: frameWindow, listener } = panicFrameListenerRef.current;
+				frameWindow.removeEventListener("keydown", listener, true);
+				panicFrameListenerRef.current = null;
+			}
+		};
+	}, [activeTab?.id, backend, currentUrl, panicKey, panicUrl]);
 
 	useEffect(() => {
 		function onKeyDown(event) {
+			if (handlePanicKey(event)) return;
 			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "l") {
 				event.preventDefault();
 				addressRef.current?.focus();
@@ -268,12 +407,30 @@ function App() {
 	}
 
 	function cloakTab() {
-		window.open("about:blank", "_blank", "noopener,noreferrer");
+		const popup = window.open("about:blank", "_blank");
+		if (!popup) return;
+		popup.document.title = document.title;
+		const iconHref = document.querySelector('link[rel="icon"]')?.href;
+		if (iconHref) {
+			const icon = popup.document.createElement("link");
+			icon.rel = "icon";
+			icon.href = iconHref;
+			popup.document.head.append(icon);
+		}
+		popup.document.body.style.cssText = "margin:0;width:100vw;height:100vh;overflow:hidden";
+		const frame = popup.document.createElement("iframe");
+		frame.src = location.href;
+		frame.title = "Ionium";
+		frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0";
+		popup.document.body.append(frame);
+		popup.opener = null;
 	}
 
 	function onFrameLoad(event) {
 		try {
-			if (event.currentTarget.contentWindow.location.href === "about:blank") return;
+			const frameWindow = event.currentTarget.contentWindow;
+			if (frameWindow.location.href === "about:blank") return;
+			bindPanicKey(frameWindow);
 		} catch {}
 		clearTimeout(timeoutRef.current);
 		setLoading(false);
@@ -322,7 +479,8 @@ function App() {
 						<kbd><Command size={11} /> L</kbd>
 					</form>
 					<div className="nav-tools">
-						<button className="icon-button cloaker-button" aria-label="Open blank cloaker tab" title="Open about:blank tab" onClick={cloakTab}><ExternalLink size={16} /></button>
+						<button className={`icon-button engine-quick-toggle ${backend}`} aria-label={`Switch to ${backend === "scramjet" ? "Ultraviolet" : "Scramjet"}`} title={`Switch to ${backend === "scramjet" ? "Ultraviolet" : "Scramjet"}`} onClick={() => setBackend(backend === "scramjet" ? "uv" : "scramjet")}><Shuffle size={16} /></button>
+						<button className="icon-button cloaker-button" aria-label="Open Ionium in an about:blank pop-out" title="Open Ionium in an about:blank pop-out" onClick={cloakTab}><ExternalLink size={16} /></button>
 					</div>
 				</div>
 
@@ -346,7 +504,7 @@ function App() {
 				)}
 			</main>
 
-			{settingsOpen && <SettingsModal backend={backend} setBackend={setBackend} searchEngine={searchEngine} setSearchEngine={setSearchEngine} onClose={() => setSettingsOpen(false)} />}
+			{settingsOpen && <SettingsModal backend={backend} setBackend={setBackend} searchEngine={searchEngine} setSearchEngine={setSearchEngine} transport={transport} setTransport={setTransport} customWispUrl={customWispUrl} setCustomWispUrl={setCustomWispUrl} cloakPreset={cloakPreset} setCloakPreset={setCloakPreset} panicKey={panicKey} setPanicKey={setPanicKey} panicUrl={panicUrl} setPanicUrl={setPanicUrl} onClose={() => setSettingsOpen(false)} />}
 		</div>
 	);
 }
@@ -384,7 +542,11 @@ function NewTab({ searchEngine, navigateTo, setSettingsOpen }) {
 	);
 }
 
-function SettingsModal({ backend, setBackend, searchEngine, setSearchEngine, onClose }) {
+function SettingsModal({ backend, setBackend, searchEngine, setSearchEngine, transport, setTransport, customWispUrl, setCustomWispUrl, cloakPreset, setCloakPreset, panicKey, setPanicKey, panicUrl, setPanicUrl, onClose }) {
+	const [capturingKey, setCapturingKey] = useState(false);
+	const [wispDraft, setWispDraft] = useState(customWispUrl);
+	const [wispError, setWispError] = useState("");
+
 	useEffect(() => {
 		function onKeyDown(event) {
 			if (event.key === "Escape") onClose();
@@ -392,6 +554,37 @@ function SettingsModal({ backend, setBackend, searchEngine, setSearchEngine, onC
 		window.addEventListener("keydown", onKeyDown);
 		return () => window.removeEventListener("keydown", onKeyDown);
 	}, [onClose]);
+
+	useEffect(() => {
+		if (!capturingKey) return;
+		function captureKey(event) {
+			event.preventDefault();
+			event.stopPropagation();
+			event.stopImmediatePropagation();
+			if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+			setPanicKey(event.key);
+			setCapturingKey(false);
+		}
+		window.addEventListener("keydown", captureKey, true);
+		return () => window.removeEventListener("keydown", captureKey, true);
+	}, [capturingKey, setPanicKey]);
+
+	function applyWispUrl() {
+		try {
+			const normalizedUrl = normalizeWispUrl(wispDraft);
+			setCustomWispUrl(normalizedUrl);
+			setWispDraft(normalizedUrl);
+			setWispError("");
+		} catch (error) {
+			setWispError(error instanceof Error ? error.message : "Enter a valid Wisp WebSocket URL.");
+		}
+	}
+
+	function useLocalWisp() {
+		setWispDraft("");
+		setCustomWispUrl("");
+		setWispError("");
+	}
 
 	return (
 		<div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
@@ -403,6 +596,10 @@ function SettingsModal({ backend, setBackend, searchEngine, setSearchEngine, onC
 					</div>
 				</div>
 				<div className="settings-section search-settings"><div className="section-title"><div className="section-symbol"><Search size={17} /></div><div><h3>Default search</h3><p>Used when you enter a search phrase.</p></div></div><div className="segmented-control">{["DuckDuckGo", "Google"].map((engine) => <button key={engine} className={searchEngine === engine ? "selected" : ""} onClick={() => setSearchEngine(engine)}>{engine}</button>)}</div></div>
+				<div className="settings-section transport-settings"><div className="section-title"><div className="section-symbol"><Shuffle size={17} /></div><div><h3>Ultraviolet transport</h3><p>Bare-Mux transport used by the fallback engine.</p></div></div><div className="segmented-control">{[{ id: "epoxy", label: "Epoxy" }, { id: "libcurl", label: "Libcurl" }].map((item) => <button key={item.id} className={transport === item.id ? "selected" : ""} onClick={() => setTransport(item.id)}>{item.label}</button>)}</div></div>
+				<div className="settings-section wisp-settings"><div className="section-title"><div className="section-symbol"><Globe2 size={17} /></div><div><h3>Wisp server</h3><p>WebSocket endpoint used by both proxy engines.</p></div></div><label className="wisp-label" htmlFor="wisp-endpoint">Custom endpoint</label><div className="wisp-input-row"><input id="wisp-endpoint" className="wisp-input" type="text" inputMode="url" autoComplete="url" spellCheck="false" value={wispDraft} onChange={(event) => setWispDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") applyWispUrl(); }} placeholder={getWispUrl()} /><button className="primary-button wisp-apply" onClick={applyWispUrl}>Apply</button></div>{wispError && <p className="wisp-error" role="alert">{wispError}</p>}<div className="wisp-active"><span className={`wisp-dot ${customWispUrl ? "custom" : "local"}`} /><span>{customWispUrl ? "Custom" : "Local"}: <code>{getWispUrl(customWispUrl)}</code></span></div><button className="wisp-reset" onClick={useLocalWisp}>Use local Wisp</button></div>
+				<div className="settings-section cloak-settings"><div className="section-title"><div className="section-symbol"><Globe2 size={17} /></div><div><h3>Tab appearance</h3><p>Set the browser tab title and icon.</p></div></div><div className="cloak-grid">{cloakPresets.map((preset) => <button key={preset.id} className={`cloak-option ${cloakPreset === preset.id ? "selected" : ""}`} onClick={() => setCloakPreset(preset.id)}><span className="cloak-icon" style={{ backgroundColor: preset.color }}>{preset.mark}</span><span>{preset.label}</span>{cloakPreset === preset.id && <Check size={14} />}</button>)}</div></div>
+				<div className="settings-section panic-settings"><div className="section-title"><div className="section-symbol panic-symbol"><ExternalLink size={16} /></div><div><h3>Panic key</h3><p>Redirect this window from the app or a proxied page.</p></div></div><div className="panic-controls"><button className={`panic-key-button ${capturingKey ? "capturing" : ""}`} onClick={() => setCapturingKey(true)}>{capturingKey ? "Press any key" : displayKey(panicKey)}</button><label className="panic-url-label" htmlFor="panic-url">Redirect URL</label><input id="panic-url" className="panic-url-input" type="url" value={panicUrl} onChange={(event) => setPanicUrl(event.target.value)} placeholder="https://google.com/" /></div></div>
 				<div className="modal-note"><ShieldCheck size={15} /><span>Proxy routes are served by this local Ionium instance.</span></div>
 				<footer className="modal-footer"><span>IONIUM <b>0.1</b></span><button className="primary-button" onClick={onClose}>Done</button></footer>
 			</section>
