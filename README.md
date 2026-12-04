@@ -57,7 +57,7 @@ Changes are documented in the [changelog](./CHANGELOG.md).
 
 ## Deployment
 
-This repository can be built, but it can't be deployed to any services. See [Ultraviolet-App](https://github.com/titaniumnetwork-dev/Ultraviolet-App) for a complete and customizable Ultraviolet setup that you can deploy.
+The GitHub Pages workflow builds and publishes the static browser UI from `web-dist`. To run the included server locally, use `npm start`. For a complete and customizable self-hosted setup, see [Ultraviolet-App](https://github.com/titaniumnetwork-dev/Ultraviolet-App).
 
 ## Documentation
 
