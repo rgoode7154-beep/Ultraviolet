@@ -8,7 +8,7 @@
         for (const node of document.querySelectorAll("#uvHostname")) node.textContent = ${JSON.stringify(location.hostname)};
         reload.addEventListener("click", () => location.reload());
         uvVersion.textContent = ${JSON.stringify("3.2.10")};
-        uvBuild.textContent = ${JSON.stringify("efc80a6")};
+        uvBuild.textContent = ${JSON.stringify("b5c3c22")};
     `;return`<!DOCTYPE html>
         <html>
         <head>

@@ -70,6 +70,6 @@ httpServer.on("upgrade", (request, socket, head) => {
 	socket.destroy();
 });
 
-httpServer.listen(port, "127.0.0.1", () => {
-	console.log(`Ionium is ready at http://127.0.0.1:${port}`);
+httpServer.listen(port, "0.0.0.0", () => {
+	console.log(`Ionium is ready on port ${port}`);
 });
