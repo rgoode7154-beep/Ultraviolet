@@ -16,8 +16,10 @@
 	],
 	"type": "module",
 	"scripts": {
-		"build": "node build.js",
-		"dev": "node build.js --dev",
+		"build": "npm run build:uv && vite build",
+		"build:uv": "node build.js",
+		"dev": "npm run build && node server.js",
+		"start": "node server.js",
 		"prepack": "npm run build",
 		"format": "prettier --config .prettierrc.js --write .",
 		"lint": "eslint ./src/",
@@ -26,19 +28,29 @@
 	"devDependencies": {
 		"@eslint/eslintrc": "^3.3.0",
 		"@eslint/js": "^9.21.0",
+		"@vitejs/plugin-react": "^4.7.0",
 		"esbuild": "^0.25.0",
 		"eslint": "^9.21.0",
 		"globals": "^16.0.0",
 		"prettier": "^3.5.3",
-		"rimraf": "^6.0.1"
+		"rimraf": "^6.0.1",
+		"vite": "^6.4.6"
 	},
 	"dependencies": {
 		"@mercuryworkshop/bare-mux": "^2.1.7",
+		"@mercuryworkshop/epoxy-transport": "^3.0.2",
+		"@mercuryworkshop/scramjet": "^2.1.0",
+		"@mercuryworkshop/scramjet-controller": "^0.1.0",
+		"@mercuryworkshop/wisp-js": "^0.5.4",
 		"astring": "^1.9.0",
 		"events": "^3.3.0",
+		"express": "^5.3.0",
 		"idb": "^8.0.2",
+		"lucide-react": "^1.87.0",
 		"meriyah": "^6.0.5",
 		"parse5": "^7.2.1",
+		"react": "^19.3.1",
+		"react-dom": "^19.3.1",
 		"set-cookie-parser": "^2.7.1"
 	}
 }
